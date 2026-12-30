@@ -1,0 +1,17 @@
+const {test}=require('node:test');
+const a=require('node:assert/strict');
+const {parseCSV,inspect,exceptionCSV,numeric}=require('./checkup');
+test('CRLF and BOM',()=>a.deepEqual(parseCSV('\ufeffa,b\r\n1,2\r\n'),{headers:['a','b'],rows:[['1','2']]}));
+test('quoted commas, doubled quotes, multiline',()=>a.deepEqual(parseCSV('a,b\n"x,y","a""b\nc"').rows,[['x,y','a"b\nc']]));
+test('trailing empty column',()=>a.deepEqual(parseCSV('a,b\n0,').rows,[['0','']]));
+test('unclosed quotes rejected',()=>a.throws(()=>parseCSV('a\n"x'),/Unclosed/));
+test('garbage after closing quote rejected',()=>a.throws(()=>parseCSV('a\n"x"y'),/Unexpected/));
+test('empty header rejected',()=>a.throws(()=>parseCSV('a,\n1,2'),/header/));
+test('duplicate header rejected',()=>a.throws(()=>parseCSV('a,a\n1,2'),/unique/));
+test('blank required vs zero',()=>a.deepEqual(inspect(parseCSV('a\n0\n" "'),{required:[0]}).map(x=>x.record),[3]));
+test('numeric strict finite decimal',()=>{for(const x of ['0','-2','1.2','1e-2','.5'])a.equal(numeric(x),true);for(const x of ['0xFF','NaN','Infinity','1,000','1e999','abc'])a.equal(numeric(x),false);});
+test('only nonblank numeric values checked',()=>a.deepEqual(inspect(parseCSV('a\n""\n0\nnope'),{numbers:[0]}).map(r=>r.record),[4]));
+test('all duplicate key members flagged, composite keys and blanks handled',()=>a.deepEqual(inspect(parseCSV('id,site\nX,A\nX,A\nX,B\n"",A\n"",A'),{key:[0,1]}).map(r=>r.record),[2,3]));
+test('width mismatches and logical row numbers',()=>a.deepEqual(inspect(parseCSV('a,b\n"x\ny",2\n3\n4,5,6')).map(r=>r.record),[3,4]));
+test('formula-safe report includes all excess fields',()=>{const d=parseCSV('id,data\n"=SUM(1,2)",0,more');const out=exceptionCSV(d,inspect(d));a.match(out,/\(extra field 3\)/);a.match(out,/"'=SUM\(1,2\)"/);a.match(out,/"0","more"/);});
+test('quoted formula triggers neutralized including whitespace',()=>{const d=parseCSV('a,b\n"  @SUM(1)","-5",extra');let s=exceptionCSV(d,inspect(d));a.match(s,/"'  @SUM\(1\)"/);a.match(s,/"'-5"/);});
